@@ -79,6 +79,16 @@ namespace OpenCodeWidget
         private static extern bool SetForegroundWindow(IntPtr hWnd);
         [DllImport("user32.dll")]
         private static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(Point point);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+        private readonly System.Windows.Forms.Timer _taskbarCheck = new System.Windows.Forms.Timer { Interval = 150 };
 
         private readonly string _appDir;
         private readonly string _dataDir;
@@ -229,6 +239,8 @@ namespace OpenCodeWidget
 
             _voice = new VoiceCapture();
             _captureCheck.Tick += CheckCapture;
+            _taskbarCheck.Tick += KeepAboveTaskbar;
+            VisibleChanged += delegate { _taskbarCheck.Enabled = Visible && _minimized; };
             _voice.StatusChanged += OnVoiceStatus;
             _voice.SpeechStarted += OnVoiceSpeechStarted;
             _voice.SpeechPaused += OnVoiceSpeechPaused;
@@ -1405,6 +1417,22 @@ namespace OpenCodeWidget
             return top;
         }
 
+        private void KeepAboveTaskbar(object sender, EventArgs e)
+        {
+            if (!_minimized || !Visible || WindowState != FormWindowState.Normal) return;
+            // Explorer can raise its own topmost window over the input after a click.
+            // Only repair that specific overlap, leaving menus and other apps alone.
+            Point center = new Point(_miniAnchor.X + MiniWidth / 2, _miniAnchor.Y + MiniHeight / 2);
+            IntPtr root = GetAncestor(WindowFromPoint(center), 2 /* GA_ROOT */);
+            if (root == Handle || root == IntPtr.Zero) return;
+            var name = new StringBuilder(64);
+            GetClassName(root, name, name.Capacity);
+            string cls = name.ToString();
+            if (cls != "Shell_TrayWnd" && cls != "Shell_SecondaryTrayWnd") return;
+            const uint noSize = 1, noMove = 2, noActivate = 0x10;
+            SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, noSize | noMove | noActivate);
+        }
+
         private void MinimizeToTaskbar()
         {
             if (_minimized) return;
@@ -1424,6 +1452,7 @@ namespace OpenCodeWidget
                 : wa.Bottom - MiniHeight - 8;
             _miniAnchor = new Point(wa.Left + 8, y);
             SetBubble(false);
+            _taskbarCheck.Enabled = Visible;
             PushState();
             if (_webReady) SendToPage("{\"type\":\"miniFocus\"}");
         }
@@ -1433,6 +1462,7 @@ namespace OpenCodeWidget
             if (!_minimized) return;
             _bubbleVisible = false;
             _minimized = false;
+            _taskbarCheck.Stop();
             TopMost = _config.AlwaysOnTop;
             ClientSize = new Size(WidgetWidth, NormalHeight());
             Rectangle target = new Rectangle(_normalX, _normalY, Width, Height);
@@ -2646,6 +2676,7 @@ namespace OpenCodeWidget
             if (_speaker != null) _speaker.Dispose();
             _voiceWorkerStop = true;
             _captureCheck.Dispose();
+            _taskbarCheck.Dispose();
             try { _voicePartialSignal.Set(); } catch { }
             try { _voiceFinalSignal.Set(); } catch { }
             if (_voice != null)

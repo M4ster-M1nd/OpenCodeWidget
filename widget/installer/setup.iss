@@ -1,4 +1,4 @@
-#define Version "1.1.2"
+#define Version "1.1.3"
 #define Name "OpenCode Widget"
 [Setup]
 AppId=OpenCodeWidget.Desktop
