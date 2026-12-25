@@ -1,0 +1,10 @@
+# Assembled app output and local dependencies
+*.exe
+*.dll
+*.pdb
+tools/
+models/
+WebView2/
+config.json
+*.log
+installer/dist/
